@@ -23,9 +23,15 @@
       packages = forAllSystems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          # Linux links statically against musl so the runtime closure is the
+          # binary alone: consumers that take this flake as an input without
+          # `follows` on nixpkgs would otherwise pull a second glibc and gcc-lib
+          # into their system next to NixOS's own. pkgsStatic is not supported
+          # on Darwin, which keeps the regular toolchain.
+          buildPkgs = if pkgs.stdenv.hostPlatform.isLinux then pkgs.pkgsStatic else pkgs;
         in
         {
-          default = pkgs.rustPlatform.buildRustPackage {
+          default = buildPkgs.rustPlatform.buildRustPackage {
             pname = "maski";
             version = "0.2.0";
             src = ./.;
@@ -40,8 +46,6 @@
             # a version bump (a hardcoded cargoHash must be regenerated every time
             # Cargo.lock changes).
             cargoLock.lockFile = ./Cargo.lock;
-
-            nativeBuildInputs = [ pkgs.pkg-config ];
 
             meta = {
               description = "Interactive TUI for mask — browse and run maskfile commands with fuzzy search";
