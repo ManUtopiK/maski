@@ -1,9 +1,18 @@
+use dialoguer::console::{measure_text_width, truncate_str};
+use serde::Deserialize;
 use std::ffi::c_void;
 use std::os::raw::{c_char, c_uint, c_int};
 
 // Renderer flags from md4x-ansi.h
 const MD_ANSI_FLAG_DEBUG: c_uint = 0x0001;
 const MD_ANSI_FLAG_SKIP_UTF8_BOM: c_uint = 0x0002;
+const MD_ANSI_FLAG_CODE_META: c_uint = 0x0008;
+
+// How md4x-ansi.c dims a code block.
+const DIM: &str = "\x1b[2m";
+const DIM_OFF: &str = "\x1b[22m";
+
+const TAB_WIDTH: usize = 4;
 
 // MD_DIALECT_ALL from md4x.h
 const MD_DIALECT_ALL: c_uint =
@@ -38,8 +47,28 @@ extern "C" fn collect_output(text: *const c_char, size: c_uint, userdata: *mut c
     buf.extend_from_slice(slice);
 }
 
-/// Render markdown to ANSI-colored terminal output.
-pub fn render_ansi(markdown: &str) -> String {
+/// Where md4x rendered a code block, as reported with `MD_ANSI_FLAG_CODE_META`.
+#[derive(Deserialize)]
+struct CodeBlock {
+    /// Byte range of the block in the rendered output.
+    #[serde(rename = "s")]
+    start: usize,
+    #[serde(rename = "e")]
+    end: usize,
+    /// Language of the fence, empty when it has none.
+    #[serde(rename = "l", default)]
+    lang: String,
+    /// What md4x writes in front of each code line: the enclosing indent
+    /// (quote bars, list depth) followed by two spaces.
+    #[serde(rename = "i", default)]
+    prefix: String,
+}
+
+/// Render markdown to ANSI-colored terminal output, with code blocks framed
+/// and labelled with their language. `width` is the room available in
+/// columns; code lines that would overflow it are truncated so the frame
+/// survives a wrapping preview pane. `0` means unlimited.
+pub fn render_ansi(markdown: &str, width: usize) -> String {
     let mut output: Vec<u8> = Vec::with_capacity(markdown.len() * 2);
     let userdata = &mut output as *mut Vec<u8> as *mut c_void;
 
@@ -50,7 +79,7 @@ pub fn render_ansi(markdown: &str) -> String {
             collect_output,
             userdata,
             MD_DIALECT_ALL,
-            MD_ANSI_FLAG_DEBUG | MD_ANSI_FLAG_SKIP_UTF8_BOM,
+            MD_ANSI_FLAG_DEBUG | MD_ANSI_FLAG_SKIP_UTF8_BOM | MD_ANSI_FLAG_CODE_META,
         )
     };
 
@@ -58,8 +87,109 @@ pub fn render_ansi(markdown: &str) -> String {
         return markdown.to_string(); // fallback to raw markdown
     }
 
-    let text = String::from_utf8_lossy(&output).to_string();
-    cleanup_ansi(&text)
+    // md4x appends the code block metadata, as JSON, after a NUL byte.
+    let (body, meta) = match output.iter().position(|&b| b == 0) {
+        Some(nul) => (&output[..nul], &output[nul + 1..]),
+        None => (&output[..], &[][..]),
+    };
+    let blocks: Vec<CodeBlock> = serde_json::from_slice(meta).unwrap_or_default();
+
+    cleanup_ansi(&frame_code_blocks(body, &blocks, width))
+}
+
+/// Replace every code block of `body` with its framed version.
+fn frame_code_blocks(body: &[u8], blocks: &[CodeBlock], width: usize) -> String {
+    let mut out = String::with_capacity(body.len() + blocks.len() * 64);
+    let mut cursor = 0;
+    for block in blocks {
+        // The offsets come from C: leave a block as is rather than slice blindly.
+        if block.start < cursor || block.end < block.start || block.end > body.len() {
+            continue;
+        }
+        out.push_str(&String::from_utf8_lossy(&body[cursor..block.start]));
+        out.push_str(&frame(&String::from_utf8_lossy(&body[block.start..block.end]), block, width));
+        cursor = block.end;
+    }
+    out.push_str(&String::from_utf8_lossy(&body[cursor..]));
+    out
+}
+
+/// Draw a code block, as md4x rendered it, inside a box whose top border
+/// carries the language:
+///
+/// ```text
+/// ┌ bash ─────────┐
+/// │ source env.sh │
+/// └───────────────┘
+/// ```
+fn frame(region: &str, block: &CodeBlock, width: usize) -> String {
+    let code = region.strip_prefix(DIM).unwrap_or(region);
+    let code = code.strip_suffix(DIM_OFF).unwrap_or(code);
+    let lines: Vec<String> = code
+        .lines()
+        .map(|line| expand_tabs(line.strip_prefix(block.prefix.as_str()).unwrap_or(line)))
+        .collect();
+
+    // The frame takes the place of the two spaces md4x indents code with.
+    let indent = block.prefix.strip_suffix("  ").unwrap_or(&block.prefix);
+
+    let longest = lines
+        .iter()
+        .map(|line| measure_text_width(line))
+        .chain(std::iter::once(measure_text_width(&block.lang)))
+        .max()
+        .unwrap_or(0);
+    // A framed line is the indent, then `│ `, the code and ` │`.
+    let inner = if width == 0 {
+        longest
+    } else {
+        longest.min(width.saturating_sub(measure_text_width(indent) + 4).max(1))
+    };
+
+    let mut out = String::new();
+    if block.lang.is_empty() {
+        out.push_str(&format!("{indent}{DIM}┌{}┐{DIM_OFF}\n", "─".repeat(inner + 2)));
+    } else {
+        let label = fit(&block.lang, inner);
+        let rule = "─".repeat(inner - measure_text_width(&label));
+        out.push_str(&format!("{indent}{DIM}┌ {label} {rule}┐{DIM_OFF}\n"));
+    }
+    for line in &lines {
+        let text = fit(line, inner);
+        let pad = " ".repeat(inner - measure_text_width(&text));
+        out.push_str(&format!("{indent}{DIM}│{DIM_OFF} {text}{pad} {DIM}│{DIM_OFF}\n"));
+    }
+    out.push_str(&format!("{indent}{DIM}└{}┘{DIM_OFF}\n", "─".repeat(inner + 2)));
+    out
+}
+
+/// Cut `text` to `width` columns, ending with `…` when something was dropped.
+/// `truncate_str` alone also cuts text that fits exactly, as it always keeps
+/// room for the tail.
+fn fit(text: &str, width: usize) -> std::borrow::Cow<'_, str> {
+    if measure_text_width(text) <= width {
+        std::borrow::Cow::Borrowed(text)
+    } else {
+        truncate_str(text, width, "…")
+    }
+}
+
+/// Replace tabs with spaces up to the next tab stop: a tab has no width of its
+/// own, and the right border must line up.
+fn expand_tabs(line: &str) -> String {
+    let mut out = String::with_capacity(line.len());
+    let mut column = 0;
+    for ch in line.chars() {
+        if ch == '\t' {
+            let spaces = TAB_WIDTH - column % TAB_WIDTH;
+            out.extend(std::iter::repeat_n(' ', spaces));
+            column += spaces;
+        } else {
+            out.push(ch);
+            column += measure_text_width(ch.encode_utf8(&mut [0; 4]));
+        }
+    }
+    out
 }
 
 /// Clean up ANSI codes for skim preview compatibility:
@@ -134,7 +264,12 @@ fn cleanup_ansi(text: &str) -> String {
 mod tests {
     /// Drop the escape sequences so assertions read like the terminal output.
     fn plain(markdown: &str) -> String {
-        let rendered = super::render_ansi(markdown);
+        plain_at(markdown, 0)
+    }
+
+    /// Same as `plain`, rendered for a preview `width` columns wide.
+    fn plain_at(markdown: &str, width: usize) -> String {
+        let rendered = super::render_ansi(markdown, width);
         let mut out = String::with_capacity(rendered.len());
         let mut chars = rendered.chars();
         while let Some(ch) = chars.next() {
@@ -173,5 +308,93 @@ mod tests {
     #[test]
     fn flat_list_is_unchanged() {
         assert_eq!(plain("- a\n- b\n"), "* a\n* b\n");
+    }
+
+    #[test]
+    fn code_block_is_framed_with_its_language() {
+        assert_eq!(
+            plain("```bash\necho hi\n```\n"),
+            "┌ bash ───┐\n\
+             │ echo hi │\n\
+             └─────────┘\n"
+        );
+    }
+
+    #[test]
+    fn code_block_without_language_has_a_plain_top_border() {
+        assert_eq!(plain("```\nls\n```\n"), "┌────┐\n│ ls │\n└────┘\n");
+    }
+
+    #[test]
+    fn code_lines_are_padded_to_the_longest_one() {
+        assert_eq!(
+            plain("```sh\na\nlonger\n```\n"),
+            "┌ sh ────┐\n\
+             │ a      │\n\
+             │ longer │\n\
+             └────────┘\n"
+        );
+    }
+
+    #[test]
+    fn tabs_are_expanded_so_the_right_border_lines_up() {
+        assert_eq!(
+            plain("```make\n\tbuild\n```\n"),
+            "┌ make ─────┐\n\
+             │     build │\n\
+             └───────────┘\n"
+        );
+    }
+
+    // skim wraps preview lines, so a line wider than the pane would break the
+    // frame: truncate it and keep the right border.
+    #[test]
+    fn long_code_lines_are_truncated_to_the_preview_width() {
+        assert_eq!(
+            plain_at("```sh\necho hello world\n```\n", 12),
+            "┌ sh ──────┐\n\
+             │ echo he… │\n\
+             └──────────┘\n"
+        );
+    }
+
+    #[test]
+    fn a_language_wider_than_the_frame_is_truncated() {
+        assert_eq!(
+            plain_at("```typescript\nx\n```\n", 9),
+            "┌ type… ┐\n\
+             │ x     │\n\
+             └───────┘\n"
+        );
+    }
+
+    // Guards the md4x patch applied by build.rs: md4x used to count the
+    // captured indent prefix as emitted output, shifting every following code
+    // block offset by two bytes.
+    #[test]
+    fn every_code_block_is_framed_when_there_are_several() {
+        assert_eq!(
+            plain("```sh\na\n```\n\ntext\n\n```sh\nb\n```\n"),
+            "┌ sh ┐\n│ a  │\n└────┘\n\
+             \n\
+             text\n\
+             \n\
+             ┌ sh ┐\n│ b  │\n└────┘\n"
+        );
+    }
+
+    #[test]
+    fn a_code_block_in_a_list_item_keeps_the_list_indent() {
+        let out = plain("- item\n\n  ```sh\n  ls\n  ```\n");
+        assert!(out.contains("  ┌ sh ┐\n  │ ls │\n  └────┘\n"), "got:\n{out}");
+    }
+
+    // The quote bar prefix carries escape codes of its own.
+    #[test]
+    fn a_code_block_in_a_quote_keeps_the_quote_bar() {
+        assert_eq!(
+            plain("> ```sh\n> ls\n> ```\n"),
+            "  │ ┌ sh ┐\n  │ │ ls │\n  │ └────┘\n"
+        );
     }
 }

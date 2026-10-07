@@ -10,7 +10,10 @@ use crate::types::Command;
 
 struct ListItem {
     label: String,
-    preview_text: String,
+    markdown: String,
+    /// Preview width to assume until skim has drawn the pane once: before
+    /// that, it reports a width of 0.
+    fallback_width: usize,
 }
 
 impl SkimItem for ListItem {
@@ -18,9 +21,37 @@ impl SkimItem for ListItem {
         Cow::Borrowed(&self.label)
     }
 
-    fn preview(&self, _context: PreviewContext) -> ItemPreview {
-        ItemPreview::AnsiText(self.preview_text.clone())
+    // Rendered on demand rather than up front: code block frames are sized to
+    // the pane, and md4x renders a task section in well under a millisecond.
+    fn preview(&self, context: PreviewContext) -> ItemPreview {
+        let width = if context.width > 0 { context.width } else { self.fallback_width };
+        ItemPreview::AnsiText(render_preview(&self.markdown, width))
     }
+}
+
+/// Columns of blank space on the left of every preview line.
+const PREVIEW_MARGIN: usize = 2;
+
+fn render_preview(markdown: &str, width: usize) -> String {
+    // skim wraps a line as soon as it reaches the last column, which would
+    // break a frame drawn edge to edge: keep that column free.
+    let room = width.saturating_sub(PREVIEW_MARGIN + 1).max(1);
+    let rendered = md4x::render_ansi(markdown, room);
+    // Leading blank line so skim's preview scroll indicator (e.g. "1/13",
+    // drawn top-right) does not overlap the first line of content.
+    format!("\n{}", pad_lines(&rendered, PREVIEW_MARGIN))
+}
+
+/// Best guess at the preview pane width from the terminal size, minus the
+/// column skim draws the pane border in.
+fn fallback_preview_width(preview_pos: &str) -> usize {
+    let (_rows, columns) = dialoguer::console::Term::stdout().size();
+    let columns = columns as usize;
+    let pane = match preview_pos {
+        "left" | "right" => columns / 2,
+        _ => columns,
+    };
+    pane.saturating_sub(1)
 }
 
 fn pad_lines(text: &str, margin: usize) -> String {
@@ -31,13 +62,15 @@ fn pad_lines(text: &str, margin: usize) -> String {
         .join("\n")
 }
 
-fn build_preview(cmd: &Command, breadcrumb: &[String], sections: &HashMap<String, String>) -> String {
+/// The markdown shown in a command's preview: its maskfile section, or a
+/// summary rebuilt from `mask --introspect` when the section is not found.
+fn preview_markdown(cmd: &Command, breadcrumb: &[String], sections: &HashMap<String, String>) -> String {
     // Build the lookup key matching maskfile_reader format
     let mut key_parts: Vec<&str> = breadcrumb.iter().map(|s| s.as_str()).collect();
     key_parts.push(&cmd.name);
     let key = key_parts.join(" > ");
 
-    let md = if let Some(section) = sections.get(&key) {
+    if let Some(section) = sections.get(&key) {
         section.clone()
     } else {
         // Fallback: build from introspect data
@@ -49,15 +82,16 @@ fn build_preview(cmd: &Command, breadcrumb: &[String], sections: &HashMap<String
             md.push_str(&format!("```{}\n{}\n```\n", script.executor, script.source.trim_end()));
         }
         md
-    };
-
-    let rendered = md4x::render_ansi(&md);
-    // Leading blank line so skim's preview scroll indicator (e.g. "1/13",
-    // drawn top-right) does not overlap the first line of content.
-    format!("\n{}", pad_lines(&rendered, 2))
+    }
 }
 
-fn build_items(commands: &[Command], breadcrumb: &[String], sections: &HashMap<String, String>) -> Vec<Arc<dyn SkimItem>> {
+fn build_items(
+    commands: &[Command],
+    breadcrumb: &[String],
+    preview_pos: &str,
+    sections: &HashMap<String, String>,
+) -> Vec<Arc<dyn SkimItem>> {
+    let fallback_width = fallback_preview_width(preview_pos);
     commands
         .iter()
         .map(|cmd| {
@@ -68,7 +102,8 @@ fn build_items(commands: &[Command], breadcrumb: &[String], sections: &HashMap<S
             };
             Arc::new(ListItem {
                 label,
-                preview_text: build_preview(cmd, breadcrumb, sections),
+                markdown: preview_markdown(cmd, breadcrumb, sections),
+                fallback_width,
             }) as Arc<dyn SkimItem>
         })
         .collect()
@@ -84,7 +119,7 @@ fn build_header(breadcrumb: &[String]) -> String {
 }
 
 fn run_skim(commands: &[Command], breadcrumb: &[String], preview_pos: &str, sections: &HashMap<String, String>) -> Option<(usize, Key)> {
-    let items = build_items(commands, breadcrumb, sections);
+    let items = build_items(commands, breadcrumb, preview_pos, sections);
     let header = build_header(breadcrumb);
     let preview_window = format!("{}:50%:wrap", preview_pos);
 

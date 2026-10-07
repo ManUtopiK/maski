@@ -39,6 +39,9 @@ fn main() {
 /// store, where files are read-only. So patch a copy in `OUT_DIR` and compile
 /// that instead — this works for both the submodule and the Nix path, which
 /// pin the same md4x revision.
+///
+/// The same copy also fixes the code block offsets md4x reports, which maski
+/// relies on to frame code blocks (see `PREFIX_CAPTURE_ANCHOR`).
 fn patch_ansi_renderer(out_dir: &Path) -> PathBuf {
     const SOURCE: &str = "vendor/md4x/src/renderers/md4x-ansi.c";
 
@@ -68,6 +71,23 @@ render_nested_list_break(MD_ANSI* r)
 
     const OL_ANCHOR: &str = "            r->ol_counter = ((MD_BLOCK_OL_DETAIL*)detail)->start;";
 
+    // With MD_ANSI_FLAG_CODE_META, md4x reports where each code block sits in
+    // the output so maski can frame it. To record the line prefix it renders
+    // the indent into a scratch buffer, but render_verbatim() still advances
+    // output_offset for those bytes: every later offset ends up two bytes (one
+    // indent) too far. Restore the offset once the capture is done.
+    //
+    // The anchor starts at the first statement, so the inserted lines reuse
+    // the indentation already in front of it.
+    const PREFIX_INDENT: &str = "                        ";
+    const PREFIX_CAPTURE_ANCHOR: &str = "\
+                        r->process_output = ansi_capture_append;
+                        r->userdata = &cap;
+                        render_indent(r);
+                        RENDER_VERBATIM(r, \"  \");
+                        r->process_output = saved_out;
+                        r->userdata = saved_ud;";
+
     let source = std::fs::read_to_string(SOURCE)
         .unwrap_or_else(|e| panic!("cannot read {SOURCE}: {e}"));
 
@@ -81,6 +101,14 @@ render_nested_list_break(MD_ANSI* r)
         patched,
         OL_ANCHOR,
         &format!("            render_nested_list_break(r);\n{OL_ANCHOR}"),
+    );
+    let patched = replace_once(
+        patched,
+        PREFIX_CAPTURE_ANCHOR,
+        &format!(
+            "MD_SIZE saved_offset = r->output_offset;\n{PREFIX_INDENT}{PREFIX_CAPTURE_ANCHOR}\n\
+             {PREFIX_INDENT}r->output_offset = saved_offset;"
+        ),
     );
 
     let target = out_dir.join("md4x-ansi.c");
