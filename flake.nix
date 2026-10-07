@@ -8,8 +8,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+    # Pinned to the last C release: md4x was ported to Zig in v0.0.27, which
+    # removed the C sources build.rs compiles. Keep vendor/md4x on the same tag.
     md4x = {
-      url = "github:unjs/md4x";
+      url = "github:unjs/md4x/v0.0.26";
       flake = false;
     };
   };

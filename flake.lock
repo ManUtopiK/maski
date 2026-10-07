@@ -3,15 +3,16 @@
     "md4x": {
       "flake": false,
       "locked": {
-        "lastModified": 1773651243,
-        "narHash": "sha256-dSYV68Mkx227nL3fUIGetOSCl+3uaiN7sfdW9Q0vdDk=",
+        "lastModified": 1786525176,
+        "narHash": "sha256-koZDF9Jwu8TlqEwfUvAzoRT1lDdReuhk8Njq3u9wYCE=",
         "owner": "unjs",
         "repo": "md4x",
-        "rev": "2215d2376076cfff422aa9667b5b468d9690888f",
+        "rev": "fcaa6b71774f8f2ead6285bb0e30f3a43700ae39",
         "type": "github"
       },
       "original": {
         "owner": "unjs",
+        "ref": "v0.0.26",
         "repo": "md4x",
         "type": "github"
       }
