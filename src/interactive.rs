@@ -123,10 +123,27 @@ fn build_header(breadcrumb: &[String]) -> String {
     }
 }
 
+/// How much of the screen the preview takes. Above or below the list, it gets
+/// every row the list does not need, so a short list leaves no blank gap; a
+/// long list still keeps half the screen. Beside the list, half the width.
+fn preview_size(preview_pos: &str, rows: usize, items: usize, header_lines: usize) -> String {
+    if !matches!(preview_pos, "up" | "down") || rows == 0 {
+        return "50%".to_string();
+    }
+    // The list pane holds the items, the header, the match count and the prompt.
+    let list = items + header_lines + 2;
+    if list > rows / 2 {
+        return "50%".to_string();
+    }
+    (rows - list).to_string()
+}
+
 fn run_skim(commands: &[Command], breadcrumb: &[String], preview_pos: &str, sections: &HashMap<String, String>) -> Option<(usize, Key)> {
     let items = build_items(commands, breadcrumb, preview_pos, sections);
     let header = build_header(breadcrumb);
-    let preview_window = format!("{}:50%:wrap", preview_pos);
+    let (rows, _columns) = dialoguer::console::Term::stdout().size();
+    let size = preview_size(preview_pos, rows as usize, items.len(), header.lines().count());
+    let preview_window = format!("{}:{}:wrap", preview_pos, size);
 
     let options = SkimOptionsBuilder::default()
         .height(Some("100%"))
@@ -383,5 +400,33 @@ pub fn run(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::preview_size;
+
+    #[test]
+    fn a_short_list_leaves_the_rest_of_the_screen_to_the_preview() {
+        // 6 items, a 1-line header, the match count and the prompt: 9 rows.
+        assert_eq!(preview_size("down", 60, 6, 1), "51");
+        assert_eq!(preview_size("up", 60, 6, 3), "49");
+    }
+
+    #[test]
+    fn a_long_list_keeps_half_the_screen() {
+        assert_eq!(preview_size("down", 40, 30, 1), "50%");
+    }
+
+    #[test]
+    fn a_preview_beside_the_list_takes_half_the_width() {
+        assert_eq!(preview_size("right", 60, 6, 1), "50%");
+        assert_eq!(preview_size("left", 60, 6, 1), "50%");
+    }
+
+    #[test]
+    fn an_unknown_terminal_height_falls_back_to_half() {
+        assert_eq!(preview_size("down", 0, 6, 1), "50%");
     }
 }
