@@ -14,15 +14,27 @@ maski --maskfile examples/maskfile.md
 > Cut a release: bump the version, tag it and publish the binaries.
 
 Bumps **every** manifest to `$version`, writes the *changelog* entry and tags
-the commit :badge[stable]. The format follows [Keep a Changelog](https://keepachangelog.com).
+the commit :badge[stable]. The entry _must_ follow [Keep a Changelog](https://keepachangelog.com).
 
 :::tip Dry run first
 Pass `--dry-run` to see every command before anything changes.
 :::
 
+::info
+The binaries are **built by CI** once the tag reaches _GitHub_.
+::
+
+:::danger Never retag
+Moving a pushed tag breaks every download link and checksum.
+:::
+
 :::warning
 Pushing the tag publishes the release. There is no way back.
 :::
+
+::details
+What CI runs, in **rich** detail: a static build per platform, then `gh release create`.
+::
 
 Before tagging, check that:
 
