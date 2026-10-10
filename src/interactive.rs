@@ -316,6 +316,8 @@ pub fn run(
         process::exit(1);
     }
 
+    crate::highlight::preload();
+
     let mut stack: Vec<(&[Command], Vec<String>)> = vec![];
     let mut current_commands: &[Command] = commands;
     let mut breadcrumb: Vec<String> = vec![];

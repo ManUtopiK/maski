@@ -1,3 +1,4 @@
+use crate::highlight::highlight;
 use dialoguer::console::{measure_text_width, truncate_str};
 use serde::Deserialize;
 use std::ffi::c_void;
@@ -154,7 +155,7 @@ fn frame(region: &str, block: &CodeBlock, width: usize) -> String {
         let rule = "─".repeat(inner - measure_text_width(&label));
         out.push_str(&format!("{indent}{DIM}┌ {label} {rule}┐{DIM_OFF}\n"));
     }
-    for line in &lines {
+    for line in &highlight(&lines, &block.lang) {
         let text = fit(line, inner);
         let pad = " ".repeat(inner - measure_text_width(&text));
         out.push_str(&format!("{indent}{DIM}│{DIM_OFF} {text}{pad} {DIM}│{DIM_OFF}\n"));
@@ -387,6 +388,30 @@ mod tests {
     fn a_code_block_in_a_list_item_keeps_the_list_indent() {
         let out = plain("- item\n\n  ```sh\n  ls\n  ```\n");
         assert!(out.contains("  ┌ sh ┐\n  │ ls │\n  └────┘\n"), "got:\n{out}");
+    }
+
+    #[test]
+    fn code_in_a_known_language_is_highlighted() {
+        let out = super::render_ansi("```bash\necho hi # greet\n```\n", 0);
+        assert!(out.contains("\x1b[38;2;"), "no 24-bit color in:\n{out:?}");
+    }
+
+    #[test]
+    fn code_in_an_unknown_language_is_left_uncolored() {
+        let out = super::render_ansi("```nope\necho hi\n```\n", 0);
+        assert!(!out.contains("\x1b[38;2;"), "unexpected color in:\n{out:?}");
+    }
+
+    // A truncated line drops its last tokens but must still turn the color off
+    // before the padding and the right border.
+    #[test]
+    fn a_truncated_highlighted_line_resets_its_color() {
+        let out = super::render_ansi("```sh\necho \"hello world\"\n```\n", 12);
+        let line = out.lines().nth(1).unwrap();
+        assert!(line.contains("\x1b[38;2;"), "no 24-bit color in:\n{line:?}");
+        let cut = line.find('…').unwrap();
+        let tail = &line[cut..cut + line[cut..].find('│').unwrap()];
+        assert!(tail.contains("\x1b[0m"), "color leaks past the cut:\n{line:?}");
     }
 
     // The quote bar prefix carries escape codes of its own.

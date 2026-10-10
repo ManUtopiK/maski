@@ -89,6 +89,12 @@ maski --maskfile examples/maskfile.md        # browse everything
 maski --maskfile examples/maskfile.md db     # open the TUI on the db group
 ```
 
+[`examples/langs.md`](examples/langs.md) has one task per language mask can run, to see how the preview highlights each code block. Its tasks only print too, but each needs its interpreter (`node`, `python`, `ruby`...) to run:
+
+```bash
+maski --maskfile examples/langs.md
+```
+
 ### Navigation
 
 | Key | Action |
@@ -104,7 +110,7 @@ maski --maskfile examples/maskfile.md db     # open the TUI on the db group
 The preview panel shows the full markdown content of each command section, rendered with syntax highlighting and formatting:
 
 - **Bold**, *italic*, `inline code`
-- Fenced code blocks with language detection
+- Fenced code blocks, framed with their language and syntax highlighted (bash, sh, zsh, js, python, lua, ruby, php, batch; other languages stay uncolored)
 - MDC/Comark components (alerts, tips, warnings, details)
 - Lists, blockquotes
 
