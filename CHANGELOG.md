@@ -5,6 +5,31 @@ All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.0] - 2026-10-10
+
+### Added
+
+- Code blocks in the preview are framed, with their language in the top
+  border, like `┌ bash ──┐`. Lines too wide for the panel are cut with `…` so
+  the frame stays intact.
+- Code blocks are syntax highlighted (bash, sh, zsh, js, python, lua, ruby,
+  php, batch). Other languages stay uncolored.
+- `examples/langs.md`, a sample maskfile with one task per language mask can
+  run.
+
+### Changed
+
+- The Nix package for Linux is a static musl binary: its runtime closure is the
+  binary alone (5.6 MiB instead of 51.5 MiB). Its store path name now ends with
+  `-static-x86_64-unknown-linux-musl`. macOS is unchanged.
+- Code in the preview uses the terminal's default color instead of gray.
+- md4x is pinned to v0.0.26, its last release written in C.
+
+### Removed
+
+- `cargo install maski` from the README: the crate is not published on
+  crates.io.
+
 ## [0.2.0] - 2026-08-02
 
 ### Added
@@ -77,6 +102,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Hierarchical navigation of subcommands with skim.
 - README with screenshot.
 
+[0.3.0]: https://github.com/ManUtopiK/maski/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/ManUtopiK/maski/compare/v0.1.3...v0.2.0
 [0.1.3]: https://github.com/ManUtopiK/maski/compare/v0.1.2...v0.1.3
 [0.1.2]: https://github.com/ManUtopiK/maski/compare/v0.1.1...v0.1.2

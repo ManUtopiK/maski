@@ -47,12 +47,6 @@ nix.settings = {
 };
 ```
 
-### Cargo
-
-```bash
-cargo install maski
-```
-
 Requires [mask](https://github.com/jacobdeichert/mask) to be installed (`mask --introspect` is used to read the maskfile structure).
 
 ## Usage
