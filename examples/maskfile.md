@@ -9,6 +9,43 @@ Run it with:
 maski --maskfile examples/maskfile.md
 ```
 
+## release (version)
+
+> Cut a release: bump the version, tag it and publish the binaries.
+
+Bumps **every** manifest to `$version`, writes the *changelog* entry and tags
+the commit :badge[stable]. The format follows [Keep a Changelog](https://keepachangelog.com).
+
+:::tip Dry run first
+Pass `--dry-run` to see every command before anything changes.
+:::
+
+:::warning
+Pushing the tag publishes the release. There is no way back.
+:::
+
+Before tagging, check that:
+
+- [x] CHANGELOG entry written
+- [x] tests green
+- [ ] tag pushed
+
+**OPTIONS**
+
+- dry_run
+  - flags: -n --dry-run
+  - type: boolean
+  - desc: Print each step without changing anything.
+
+```bash
+# bump, tag, publish
+set -euo pipefail
+for file in Cargo.toml flake.nix; do
+  echo "bump $file -> ${version}"
+done
+echo "tag v${version} (dry run: ${dry_run:-false})"
+```
+
 ## build (target)
 
 > Build the project for a given target.
