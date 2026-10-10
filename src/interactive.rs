@@ -5,11 +5,14 @@ use std::collections::HashMap;
 use std::process;
 use std::sync::Arc;
 
+use crate::banner::{self, Banner};
 use crate::md4x;
 use crate::types::Command;
 
 struct ListItem {
     label: String,
+    banner: Banner,
+    /// The section without its description, which the banner shows.
     markdown: String,
     /// Preview width to assume until skim has drawn the pane once: before
     /// that, it reports a width of 0.
@@ -25,18 +28,18 @@ impl SkimItem for ListItem {
     // the pane, and md4x renders a task section in well under a millisecond.
     fn preview(&self, context: PreviewContext) -> ItemPreview {
         let width = if context.width > 0 { context.width } else { self.fallback_width };
-        ItemPreview::AnsiText(render_preview(&self.markdown, width))
+        ItemPreview::AnsiText(render_preview(&self.banner, &self.markdown, width))
     }
 }
 
 /// Columns of blank space on the left of every preview line.
 const PREVIEW_MARGIN: usize = 2;
 
-fn render_preview(markdown: &str, width: usize) -> String {
+fn render_preview(banner: &Banner, markdown: &str, width: usize) -> String {
     // skim wraps a line as soon as it reaches the last column, which would
     // break a frame drawn edge to edge: keep that column free.
     let room = width.saturating_sub(PREVIEW_MARGIN + 1).max(1);
-    let rendered = md4x::render_ansi(markdown, room);
+    let rendered = format!("{}\n{}", banner.render(room), md4x::render_ansi(markdown, room));
     // Leading blank line so skim's preview scroll indicator (e.g. "1/13",
     // drawn top-right) does not overlap the first line of content.
     format!("\n{}", pad_lines(&rendered, PREVIEW_MARGIN))
@@ -62,26 +65,26 @@ fn pad_lines(text: &str, margin: usize) -> String {
         .join("\n")
 }
 
-/// The markdown shown in a command's preview: its maskfile section, or a
-/// summary rebuilt from `mask --introspect` when the section is not found.
-fn preview_markdown(cmd: &Command, breadcrumb: &[String], sections: &HashMap<String, String>) -> String {
+/// The description and the markdown shown in a command's preview: its
+/// maskfile section, or a summary rebuilt from `mask --introspect` when the
+/// section is not found.
+fn preview_markdown(cmd: &Command, breadcrumb: &[String], sections: &HashMap<String, String>) -> (String, String) {
     // Build the lookup key matching maskfile_reader format
     let mut key_parts: Vec<&str> = breadcrumb.iter().map(|s| s.as_str()).collect();
     key_parts.push(&cmd.name);
     let key = key_parts.join(" > ");
 
     if let Some(section) = sections.get(&key) {
-        section.clone()
+        banner::split_description(section)
     } else {
-        // Fallback: build from introspect data
-        let mut md = String::new();
-        if !cmd.description.is_empty() {
-            md.push_str(&format!("> {}\n\n", cmd.description));
-        }
-        if let Some(ref script) = cmd.script {
-            md.push_str(&format!("```{}\n{}\n```\n", script.executor, script.source.trim_end()));
-        }
-        md
+        // Fallback: build from introspect data. mask may have taken an alert
+        // for the description (see `split_description`): drop it then.
+        let description = if cmd.description.starts_with("[!") { String::new() } else { cmd.description.clone() };
+        let md = match cmd.script {
+            Some(ref script) => format!("```{}\n{}\n```\n", script.executor, script.source.trim_end()),
+            None => String::new(),
+        };
+        (description, md)
     }
 }
 
@@ -100,9 +103,11 @@ fn build_items(
             } else {
                 cmd.name.clone()
             };
+            let (description, markdown) = preview_markdown(cmd, breadcrumb, sections);
             Arc::new(ListItem {
                 label,
-                markdown: preview_markdown(cmd, breadcrumb, sections),
+                banner: Banner::new(cmd, breadcrumb, description),
+                markdown,
                 fallback_width,
             }) as Arc<dyn SkimItem>
         })

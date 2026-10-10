@@ -2,6 +2,7 @@ use clap::Parser;
 use colored::*;
 use std::process;
 
+mod banner;
 mod highlight;
 mod interactive;
 mod maskfile_reader;
