@@ -194,6 +194,7 @@ fn expand_tabs(line: &str) -> String {
 }
 
 /// Clean up ANSI codes for skim preview compatibility:
+/// - Remove OSC sequences (hyperlinks)
 /// - Remove dim/dim-reset
 /// - Remove background colors
 /// - Replace style-off codes (\x1b[22m, \x1b[24m, etc.) with full reset \x1b[0m
@@ -205,6 +206,21 @@ fn cleanup_ansi(text: &str) -> String {
 
     while let Some(ch) = chars.next() {
         if ch == '\x1b' {
+            // OSC sequence (md4x's OSC 8 hyperlinks): skim cannot show them and
+            // prints stray characters instead, so drop the sequence up to its
+            // terminator, BEL or ESC \, and keep the text around it.
+            if let Some(&']') = chars.peek() {
+                while let Some(c) = chars.next() {
+                    if c == '\x07' {
+                        break;
+                    }
+                    if c == '\x1b' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+                continue;
+            }
             // Collect the full escape sequence
             let mut seq = String::from(ch);
             if let Some(&'[') = chars.peek() {
@@ -412,6 +428,15 @@ mod tests {
         let cut = line.find('…').unwrap();
         let tail = &line[cut..cut + line[cut..].find('│').unwrap()];
         assert!(tail.contains("\x1b[0m"), "color leaks past the cut:\n{line:?}");
+    }
+
+    // md4x wraps links in OSC 8 hyperlink sequences, which skim prints as
+    // stray characters: only the link text must remain.
+    #[test]
+    fn links_keep_their_text_without_hyperlink_sequences() {
+        let out = super::render_ansi("See [the docs](https://example.com).\n", 0);
+        assert!(!out.contains("\x1b]"), "OSC sequence left in:\n{out:?}");
+        assert_eq!(plain("See [the docs](https://example.com).\n"), "See the docs.\n");
     }
 
     // The quote bar prefix carries escape codes of its own.
