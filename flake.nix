@@ -36,7 +36,16 @@
           default = buildPkgs.rustPlatform.buildRustPackage {
             pname = "maski";
             version = "0.3.0";
-            src = ./.;
+            # Only what the crate compiles. `./.` hashed the whole flake tree,
+            # which is not the same everywhere: some machines fetch the
+            # `vendor/md4x` submodule as an empty directory, others leave it
+            # out, so the path CI pushed did not always match the one a
+            # consumer evaluated, and that consumer compiled from source.
+            # vendor/ is rebuilt from the md4x input in postUnpack.
+            src = pkgs.lib.fileset.toSource {
+              root = ./.;
+              fileset = pkgs.lib.fileset.unions [ ./Cargo.toml ./Cargo.lock ./build.rs ./src ];
+            };
 
             postUnpack = ''
               rm -rf $sourceRoot/vendor/md4x
