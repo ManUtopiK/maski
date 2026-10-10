@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   php, batch). Other languages stay uncolored.
 - `examples/langs.md`, a sample maskfile with one task per language mask can
   run.
+- Prebuilt binaries on each GitHub release: static Linux x86_64 and aarch64
+  (any distribution), macOS Apple Silicon and Intel. The README explains the
+  one-line install.
 
 ### Changed
 

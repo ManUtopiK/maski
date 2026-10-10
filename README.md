@@ -15,6 +15,32 @@ Interactive TUI for [mask](https://github.com/jacobdeichert/mask) — browse and
 
 ## Install
 
+maski drives [mask](https://github.com/jacobdeichert/mask), which must be installed too (`mask --introspect` reads the maskfile structure). mask publishes binaries for Linux x86_64 and macOS on its [releases page](https://github.com/jacobdeichert/mask/releases); elsewhere, `cargo install mask`.
+
+### Prebuilt binary (Linux, macOS)
+
+Each [release](https://github.com/ManUtopiK/maski/releases) ships a standalone binary per platform:
+
+| Asset                 | Platform                                     |
+| --------------------- | -------------------------------------------- |
+| `maski-x86_64-linux`  | Linux x86_64, any distribution               |
+| `maski-aarch64-linux` | Linux ARM 64-bit, any distribution           |
+| `maski-arm64-darwin`  | macOS on Apple Silicon (11 Big Sur or later) |
+| `maski-x86_64-darwin` | macOS on Intel (11 Big Sur or later)         |
+
+The Linux binaries are statically linked: they depend on nothing, so they run the same on Debian, Ubuntu, Fedora, Arch, Alpine or NixOS. The asset names follow `uname`, so one command picks the right one:
+
+```bash
+mkdir -p ~/.local/bin
+curl -fsSL -o ~/.local/bin/maski \
+  "https://github.com/ManUtopiK/maski/releases/latest/download/maski-$(uname -m)-$(uname -s | tr '[:upper:]' '[:lower:]')"
+chmod +x ~/.local/bin/maski
+```
+
+`~/.local/bin` must be in your `PATH`; for a system-wide install, write to `/usr/local/bin` with `sudo` instead. To check the download, compare it with the release's `SHA256SUMS` (`sha256sum ~/.local/bin/maski`, or `shasum -a 256` on macOS).
+
+On macOS the binaries are not signed by Apple. Downloaded with `curl` as above they run directly; downloaded with a browser, macOS blocks them until you clear the quarantine flag: `xattr -d com.apple.quarantine ~/.local/bin/maski`.
+
 ### Nix
 
 ```bash
@@ -46,8 +72,6 @@ nix.settings = {
   ];
 };
 ```
-
-Requires [mask](https://github.com/jacobdeichert/mask) to be installed (`mask --introspect` is used to read the maskfile structure).
 
 ## Usage
 
