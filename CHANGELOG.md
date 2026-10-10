@@ -39,6 +39,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `cargo install maski` from the README: the crate is not published on
   crates.io.
 
+### Fixed
+
+- Links in the preview no longer show stray characters around their text:
+  md4x wraps them in OSC 8 hyperlink sequences that skim cannot display.
+- With the preview above or below the list (`--preview down`, the default, or
+  `up`), a short list no longer leaves a blank gap: the preview takes every row
+  the list does not need, and a long list still gets half the screen.
+
 ## [0.2.0] - 2026-08-02
 
 ### Added
