@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The preview opens with a banner: the command path in the heading color, its
+  usage (arguments and flags, `verbose` left out) and its description in bold,
+  then a rule. The description is the blockquote under the heading; an alert
+  such as `> [!NOTE]` is never mistaken for it.
 - Code blocks in the preview are framed, with their language in the top
   border, like `┌ bash ──┐`. Lines too wide for the panel are cut with `…` so
   the frame stays intact.
@@ -16,6 +20,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   php, batch). Other languages stay uncolored.
 - `examples/langs.md`, a sample maskfile with one task per language mask can
   run.
+- A `release` task at the top of `examples/maskfile.md` that shows every
+  element the preview renders in one screen.
 - Prebuilt binaries on each GitHub release: static Linux x86_64 and aarch64
   (any distribution), macOS Apple Silicon and Intel. The README explains the
   one-line install.
