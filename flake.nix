@@ -35,7 +35,7 @@
         {
           default = buildPkgs.rustPlatform.buildRustPackage {
             pname = "maski";
-            version = "0.3.0";
+            version = "0.3.1";
             # Only what the crate compiles. `./.` hashed the whole flake tree,
             # which is not the same everywhere: some machines fetch the
             # `vendor/md4x` submodule as an empty directory, others leave it
